@@ -1,3 +1,7 @@
+![Wooly the Bull](assets/banner.svg)
+
+**▶ [Play free](https://games.sensicode99.com/wooly-the-bull/)** · 📱 Mobile ready · [MIT License](LICENSE) · [All SensiCode99 games](https://games.sensicode99.com)
+
 # 🐂 Wooly the Bull
 
 **Bulls get judged to be mean. Wooly isn't.**
