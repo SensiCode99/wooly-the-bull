@@ -66,6 +66,14 @@ Classic platformer feel, tuned like it matters:
 - **Saved progress** — unlocked levels, best scores, best times, bells and quests live in your browser
 - County leaderboard: crack the Top 10 and put your name on the board
 
+## Coins & Wooly's Shop
+
+Wooly earns **Coins** for playing: finishing a level for the first time, each new Golden Bell, each kindness quest, a bonus for completing a whole world, and a little hay money for replaying a level you've already finished (capped per day, so the same level can't be farmed forever). A full first-time run of the county pays out 3,750 Coins.
+
+Spend them in **Wooly's Shop** (title screen or the county map) on six bandanas and three hoof-trail effects. The starter outfit — Teal Polka-Dot bandana and Dust Puffs trail — is free and yours from the start. Everything in the shop is cosmetic: it changes how Wooly looks, never how he plays, and never touches the leaderboard.
+
+Coins are earn-only play money. **They have no cash value, cannot be bought, and cannot be cashed out.**
+
 ## Controls
 
 ### Desktop
@@ -95,7 +103,7 @@ An original generative country-fair score, written in code: plucked strings, sof
 - All art drawn procedurally in Canvas 2D: Wooly himself (shaggy forelock, bandana, nose ring, squash-and-stretch), fourteen neighbours, parallax pasture / canyon / pine ridge / fairground / Main Street, a working ferris wheel and several hundred fair lights
 - Fixed-step physics at 120 Hz, responsive canvas with device-pixel-ratio scaling
 - Progress in `localStorage`; optional studio tracker for plays and the Top-10 board
-- Headless test suite in [`test/headless.test.js`](test/headless.test.js) — all 25 levels audited and finished end-to-end, map navigation, wind physics, 7-level save migration, quests, finale and a 75,000-step soak (145 checks), with the network stubbed so no test score ever leaves the barn:
+- Headless test suite in [`test/headless.test.js`](test/headless.test.js) — all 25 levels audited and finished end-to-end, map navigation, wind physics, save migration, quests, finale, the Coins economy and shop, and a 75,000-step soak (166 checks), with the network stubbed so no test score ever leaves the barn:
 
 ```bash
 node test/headless.test.js

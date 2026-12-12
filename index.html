@@ -946,20 +946,96 @@ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'); if(s&&typeof s=
    returning player keeps everything up to where they already were
    (the new neighbours in between are open too). Bulls don't take
    ribbons back. */
-if(save.v!==2){
+if(save.v!==2&&save.v!==3){
   const OLD_SPOTS=[0,1,5,6,15,16,24];
   if(save.finished) save.unlocked=LEVELS.length;
   else if(save.unlocked>1) save.unlocked=OLD_SPOTS[clamp(save.unlocked-1,0,LEVELS.length-1)]+1;
   save.v=2; persist();
+}
+/* Phase 0 studio wallet (earn-only play Coins — see the shop section).
+   A v2 save keeps every bell, kindness and best exactly as it was; it
+   just gains a wallet, the free starter outfit, and empty coin flags. */
+if(save.v!==3){
+  if(typeof save.coins!=='number'||!(save.coins>=0)) save.coins=0;
+  if(!Array.isArray(save.owned)) save.owned=[];
+  ['bandana-teal','trail-dust'].forEach(id=>{ if(!save.owned.includes(id)) save.owned.push(id); });
+  if(!save.equip||typeof save.equip!=='object') save.equip={};
+  if(!('bandana' in save.equip)) save.equip.bandana='bandana-teal';
+  if(!('trail' in save.equip)) save.equip.trail='trail-dust';
+  if(!save.coinFlags||typeof save.coinFlags!=='object') save.coinFlags={};
+  if(!save.coinDay||typeof save.coinDay!=='object') save.coinDay={day:'',repeat:0};
+  save.v=3; persist();
 }
 function persist(){ try{localStorage.setItem(SAVE_KEY,JSON.stringify(save));}catch(e){} }
 function totalBest(){ return LEVELS.reduce((n,l)=>n+((save.levels[l.id]||{}).best||0),0); }
 function totalBells(){ return LEVELS.reduce((n,l)=>n+((save.levels[l.id]||{}).bells||0),0); }
 function totalKindness(){ return LEVELS.reduce((n,l)=>n+((save.levels[l.id]||{}).quest?1:0),0); }
 
+/* ---------------- Phase 0: Coins & Wooly's shop ----------------
+   Earn-only play money, per the studio blueprint. Coins are earned by
+   finishing levels, finding Golden Bells and doing kindnesses — first
+   time only, so the same level can't be farmed forever. Repeat clears
+   pay a little hay money, capped per day. Coins buy cosmetics only:
+   nothing in the shop makes Wooly faster, stronger, or ranked higher.
+   Coins have no cash value and cannot be cashed out. */
+const COIN_CLEAR=40, COIN_BELL=15, COIN_QUEST=25, COIN_WORLD=100,
+      COIN_FINALE=500, COIN_REPEAT=5, COIN_REPEAT_DAILY_CAP=150;
+const BANDANAS=[
+  {id:'bandana-teal',    name:'Teal Polka-Dot',  price:0,    main:'#128a8a', dark:'#0d6e6e', accent:'#fff3d6', pattern:'dots'},
+  {id:'bandana-red',     name:'Barn Red',        price:500,  main:'#c23b2e', dark:'#93291f', accent:'#ffd166', pattern:'dots'},
+  {id:'bandana-sunset',  name:'Sunset Stripe',   price:750,  main:'#e8734a', dark:'#c2502c', accent:'#ffd166', pattern:'stripes'},
+  {id:'bandana-pine',    name:'Pine Ridge',      price:1000, main:'#1f6b57', dark:'#14493c', accent:'#b8e986', pattern:'trees'},
+  {id:'bandana-bunting', name:'Fair Bunting',    price:1250, main:'#7d4fa6', dark:'#5b357e', accent:'#ffb3d9', pattern:'trees'},
+  {id:'bandana-midnight',name:'Midnight Firefly',price:1500, main:'#232a4a', dark:'#151a30', accent:'#ffe98a', pattern:'stars'}
+];
+const TRAILS=[
+  {id:'trail-dust',   name:'Dust Puffs',   price:0,    colors:['rgba(232,205,165,.75)']},
+  {id:'trail-hay',    name:'Hay Sparkles', price:1200, colors:['#ffd166','#fff3bc']},
+  {id:'trail-firefly',name:'Fireflies',    price:1800, colors:['#ffe98a','#c8ff9e']}
+];
+function itemById(id){
+  const b=BANDANAS.find(x=>x.id===id); if(b) return {item:b,slot:'bandana'};
+  const t=TRAILS.find(x=>x.id===id); if(t) return {item:t,slot:'trail'};
+  return null;
+}
+function ownedItem(id){ return Array.isArray(save.owned)&&save.owned.includes(id); }
+function equipBandana(id){
+  if(id!==null&&!ownedItem(id)) return false;
+  save.equip.bandana=id; persist(); return true;
+}
+function equipTrail(id){
+  if(id!==null&&!ownedItem(id)) return false;
+  save.equip.trail=id; persist(); return true;
+}
+function buyItem(id){
+  const f=itemById(id); if(!f||ownedItem(id)) return false;
+  if((save.coins||0)<f.item.price) return false;
+  save.coins-=f.item.price; save.owned.push(id);
+  if(f.slot==='bandana') save.equip.bandana=id; else save.equip.trail=id;
+  persist(); return true;
+}
+/* What a finished run pays. prevRec is the level's old save record
+   (undefined on a first clear) — bells and kindness only pay for the
+   part that's actually new. */
+function awardLevelCoins(prevRec){
+  const lines=[]; let total=0;
+  const add=(n,label)=>{ if(n>0){ total+=n; lines.push(label+' +'+n); } };
+  if(!prevRec) add(COIN_CLEAR,'First clear');
+  const newBells=run.bells-((prevRec&&prevRec.bells)||0);
+  if(newBells>0) add(newBells*COIN_BELL,'Golden Bells ×'+newBells);
+  if(run.questDone&&!(prevRec&&prevRec.quest)) add(COIN_QUEST,'Kindness');
+  if(prevRec){
+    const today=new Date().toISOString().slice(0,10);
+    if(!save.coinDay||save.coinDay.day!==today) save.coinDay={day:today,repeat:0};
+    const pay=Math.min(COIN_REPEAT,Math.max(0,COIN_REPEAT_DAILY_CAP-(save.coinDay.repeat||0)));
+    if(pay>0){ save.coinDay.repeat+=pay; add(pay,'Back again'); }
+  }
+  return {total:total,lines:lines};
+}
+
 /* ---------------- game state ---------------- */
 const cv=document.getElementById('game'), ctx=cv.getContext('2d');
-let screen='title';           /* title how map intro play pause complete gameover ending */
+let screen='title';           /* title how map shop intro play pause complete gameover ending */
 let levelIdx=0, L=null, cam={x:0,y:0,shake:0}, time=0, globalT=0;
 let particles=[], floaters=[], buttons=[], toast=null, toastT=0;
 let run=null, results=null, mapSel=0, fade=0, sessionPlayCounted=false;
@@ -1004,6 +1080,18 @@ function burst(x,y,n,colors,speed,life,grav){
   for(let i=0;i<n;i++){ const a=Math.random()*TAU, s=(speed||180)*(0.35+Math.random()*0.85);
     particles.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-70,t:0,life:(life||0.7)*(0.6+Math.random()*0.8),
       r:2.5+Math.random()*4,c:colors[i%colors.length],grav:grav===undefined?520:grav,shape:Math.random()<0.4?'rect':'dot',rot:Math.random()*TAU}); } }
+/* the equipped hoof trail: what puffs out behind a running Wooly.
+   Pure decoration — no trail changes how he moves, ever. */
+function emitTrail(x,y){
+  const tid=save.equip?save.equip.trail:'trail-dust';
+  if(tid==='trail-hay') particles.push({x:x,y:y-4,vx:(Math.random()-0.5)*30,
+    vy:-30-Math.random()*42,t:0,life:0.8,r:2.2+Math.random()*2,
+    c:Math.random()<0.5?'#ffd166':'#fff3bc',grav:-30,shape:'rect',rot:Math.random()*TAU});
+  else if(tid==='trail-firefly') particles.push({x:x,y:y-6,vx:(Math.random()-0.5)*24,
+    vy:-14-Math.random()*22,t:0,life:1.5,r:2.4+Math.random()*1.8,
+    c:Math.random()<0.5?'#ffe98a':'#c8ff9e',grav:-12,shape:'dot',rot:0});
+  else if(tid) dust(x,y,1,0);
+}
 function dust(x,y,n,dir){ for(let i=0;i<(n||4);i++)
   particles.push({x:x+(Math.random()-0.5)*24,y:y-Math.random()*6,vx:(dir||0)*(40+Math.random()*70)+(Math.random()-0.5)*40,
     vy:-20-Math.random()*45,t:0,life:0.45+Math.random()*0.35,r:4+Math.random()*6,c:'rgba(232,205,165,.75)',grav:-60,shape:'dot',rot:0}); }
@@ -1117,7 +1205,7 @@ function updatePlay(dt){
   } else if(wasGround&&p.vy>=0){ p.coyote=Math.max(p.coyote,0.11); }
   void prevStand;
   if(p.onGround&&Math.abs(p.vx)>40){ p.anim+=dt*Math.abs(p.vx)/46;
-    if(Math.random()<Math.abs(p.vx)/900) dust(p.x+27-p.face*22,p.y+p.h,1,-p.face); }
+    if(Math.random()<Math.abs(p.vx)/900) emitTrail(p.x+27-p.face*22,p.y+p.h); }
   else p.anim+=dt*2.2;
 
   /* springs: hay piles with ambitions */
@@ -1201,12 +1289,25 @@ function completeLevel(){
   const timeBonus=Math.max(0,Math.round((L.par-run.time)*12));
   const heartBonus=player.hearts*150;
   run.score+=timeBonus+heartBonus+500;
-  results={time:run.time,timeBonus:timeBonus,heartBonus:heartBonus,score:run.score,
-    bells:run.bells,quest:run.questDone,hay:run.hay,apples:run.apples,deaths:run.deaths};
-  const prev=save.levels[L.id]||{best:0,bells:0,quest:false,time:0};
+  const prevRec=save.levels[L.id];
+  const award=awardLevelCoins(prevRec);
+  const prev=prevRec||{best:0,bells:0,quest:false,time:0};
   save.levels[L.id]={best:Math.max(prev.best||0,run.score),bells:Math.max(prev.bells||0,run.bells),
     quest:!!(prev.quest||run.questDone),
     time:prev.time?Math.min(prev.time,Math.round(run.time)):Math.round(run.time)};
+  /* one-time bonuses that need the fresh record in place: finishing a
+     whole world, and finishing the county (the finale, once ever) */
+  const wi=Math.floor(levelIdx/5);
+  if(LEVELS.slice(wi*5,wi*5+5).every(l=>save.levels[l.id])&&!save.coinFlags['world'+wi]){
+    save.coinFlags['world'+wi]=1; award.total+=COIN_WORLD;
+    award.lines.push('World complete +'+COIN_WORLD); }
+  if(levelIdx===LEVELS.length-1&&!save.coinFlags.finale){
+    save.coinFlags.finale=1; award.total+=COIN_FINALE;
+    award.lines.push('County finished +'+COIN_FINALE); }
+  save.coins=(save.coins||0)+award.total;
+  results={time:run.time,timeBonus:timeBonus,heartBonus:heartBonus,score:run.score,
+    bells:run.bells,quest:run.questDone,hay:run.hay,apples:run.apples,deaths:run.deaths,
+    coins:award.total,coinLines:award.lines};
   save.unlocked=Math.max(save.unlocked,Math.min(LEVELS.length,levelIdx+2));
   if(levelIdx===LEVELS.length-1) save.finished=true;
   persist();
@@ -3814,17 +3915,33 @@ function drawWooly(cx,feetY,s,face,o){
   ctx.fillStyle=COAT; ctx.beginPath();
   ctx.moveTo(28,-104); ctx.quadraticCurveTo(58,-112+headDrop*0.5,66,-88+headDrop);
   ctx.quadraticCurveTo(60,-52+headDrop,38,-40); ctx.quadraticCurveTo(24,-70,28,-104); ctx.closePath(); ctx.fill();
-  /* bandana */
-  ctx.fillStyle='#128a8a'; ctx.beginPath();
-  ctx.moveTo(30,-78+headDrop*0.55); ctx.quadraticCurveTo(52,-66+headDrop*0.7,68,-74+headDrop*0.8);
-  ctx.quadraticCurveTo(62,-44+headDrop*0.6,48,-34+Math.sin(globalT*6+anim)*3);
-  ctx.quadraticCurveTo(34,-46,30,-78+headDrop*0.55); ctx.closePath(); ctx.fill();
-  ctx.fillStyle='#0d6e6e'; ctx.beginPath();
-  ctx.moveTo(30,-78+headDrop*0.55); ctx.quadraticCurveTo(52,-66+headDrop*0.7,68,-74+headDrop*0.8);
-  ctx.lineTo(66,-64+headDrop*0.8); ctx.quadraticCurveTo(50,-56+headDrop*0.7,32,-68+headDrop*0.55); ctx.closePath(); ctx.fill();
-  ctx.fillStyle='rgba(255,243,214,.9)';
-  [[42,-62],[54,-54],[44,-46],[58,-68]].forEach(d=>{ circ(d[0],d[1]+headDrop*0.65,2.6); ctx.fill(); });
-  circ(66,-70+headDrop*0.8,6); fill('#0d6e6e');
+  /* bandana — whichever one he's wearing from the shop (or none) */
+  const bdId=save.equip?save.equip.bandana:'bandana-teal';
+  const BD=bdId?(BANDANAS.find(b=>b.id===bdId)||BANDANAS[0]):null;
+  if(BD){
+    const bdPath=()=>{ ctx.beginPath();
+      ctx.moveTo(30,-78+headDrop*0.55); ctx.quadraticCurveTo(52,-66+headDrop*0.7,68,-74+headDrop*0.8);
+      ctx.quadraticCurveTo(62,-44+headDrop*0.6,48,-34+Math.sin(globalT*6+anim)*3);
+      ctx.quadraticCurveTo(34,-46,30,-78+headDrop*0.55); ctx.closePath(); };
+    ctx.fillStyle=BD.main; bdPath(); ctx.fill();
+    ctx.save(); bdPath(); ctx.clip();
+    if(BD.pattern==='dots'){ ctx.fillStyle=BD.accent;
+      [[42,-62],[54,-54],[44,-46],[58,-68]].forEach(d=>{ circ(d[0],d[1]+headDrop*0.65,2.6); ctx.fill(); }); }
+    else if(BD.pattern==='stripes'){ ctx.strokeStyle=BD.accent; ctx.lineWidth=4.5;
+      [-6,7,20].forEach(off=>{ ctx.beginPath();
+        ctx.moveTo(28+off,-84+headDrop*0.5); ctx.lineTo(48+off,-32+headDrop*0.6); ctx.stroke(); }); }
+    else if(BD.pattern==='trees'){ [[40,-64,'a'],[52,-56,'b'],[46,-46,'a']].forEach((t,ti)=>{
+        ctx.fillStyle=ti%2?BD.accent:'#ffd166'; const tx=t[0], ty=t[1]+headDrop*0.65;
+        ctx.beginPath(); ctx.moveTo(tx,ty-6); ctx.lineTo(tx+4.6,ty+3); ctx.lineTo(tx-4.6,ty+3);
+        ctx.closePath(); ctx.fill(); }); }
+    else if(BD.pattern==='stars'){ [[42,-62],[55,-55],[46,-45]].forEach(d=>{
+        text('✦',d[0],d[1]+headDrop*0.65,10,BD.accent); }); }
+    ctx.restore();
+    ctx.fillStyle=BD.dark; ctx.beginPath();
+    ctx.moveTo(30,-78+headDrop*0.55); ctx.quadraticCurveTo(52,-66+headDrop*0.7,68,-74+headDrop*0.8);
+    ctx.lineTo(66,-64+headDrop*0.8); ctx.quadraticCurveTo(50,-56+headDrop*0.7,32,-68+headDrop*0.55); ctx.closePath(); ctx.fill();
+    circ(66,-70+headDrop*0.8,6); fill(BD.dark);
+  }
 
   ctx.save(); ctx.translate(headX,headY); ctx.rotate(charge?0.16:0);
   /* ears, floppy and expressive */
@@ -4121,6 +4238,11 @@ function drawTitle(){
   if(has) text('🔔 '+totalBells()+' / '+(LEVELS.length*3)+' bells      ♥ '+totalKindness()+' / '+LEVELS.length+' kindnesses      '+
     totalBest().toLocaleString('en-US')+' pts',W/2,304,16,'#ffedc9','center',800,'rgba(34,18,52,.85)');
   if(!has) text('Twenty-five levels · five worlds · one county fair · zero mean bulls',W/2,304,15.5,'rgba(255,237,201,.92)','center',700,'rgba(34,18,52,.8)');
+  /* wallet + shop, top-left where nothing else lives */
+  button(16,14,158,44,'🛍  SHOP',()=>{ AU.start(); shopReturn='title'; screen='shop'; },{size:16});
+  ctx.fillStyle='rgba(34,18,52,.78)'; rr(16,66,158,34,17); ctx.fill();
+  ctx.strokeStyle='rgba(255,230,180,.6)'; ctx.lineWidth=2; rr(16,66,158,34,17); ctx.stroke();
+  text('🪙 '+(save.coins||0).toLocaleString('en-US')+' Coins',95,84,14.5,'#ffd166','center',800);
   text('a SensiCode99 game — original art, original music, open source',W/2,H-16,12.5,'rgba(255,237,201,.72)','center',700);
 }
 function drawHow(){
@@ -4156,6 +4278,86 @@ function drawHow(){
   text('and do one kind thing for a neighbour. Drag the big county map to see it all.',W/2,428,16.5,'#cdb2e8','center',700);
   button(W/2-110,448,220,46,'GOT IT',()=>{ screen='title'; },{primary:true});
 }
+/* ---------------- Wooly's shop (Phase 0, earn-only) ----------------
+   A small classy shop: bandanas and hoof trails, bought with Coins
+   earned in the game. Cosmetics only — nothing here changes a score,
+   a jump, or a leaderboard. No popups, no timers, no fake scarcity. */
+let shopReturn='title', shopMsg='', shopMsgT=-9;
+function shopNote(msg){ shopMsg=msg; shopMsgT=globalT; }
+function shopCard(x,y,w,h,it,slot){
+  const none=!it;
+  const equipped=none ? (slot==='bandana'?save.equip.bandana===null:save.equip.trail===null)
+                       : (slot==='bandana'?save.equip.bandana===it.id:save.equip.trail===it.id);
+  const owned=none||ownedItem(it.id);
+  const afford=none||owned||(save.coins||0)>=it.price;
+  ctx.fillStyle=equipped?'rgba(255,196,84,.30)':'rgba(255,255,255,.07)';
+  rr(x,y,w,h,14); ctx.fill();
+  ctx.strokeStyle=equipped?'#ffd166':'rgba(255,230,180,.35)'; ctx.lineWidth=equipped?3:2;
+  rr(x,y,w,h,14); ctx.stroke();
+  const cx=x+w/2;
+  if(none){ text('✕',cx,y+26,26,'rgba(220,200,235,.75)'); }
+  else if(slot==='bandana'){
+    ctx.fillStyle=it.main; ctx.beginPath();
+    ctx.moveTo(cx-27,y+10); ctx.lineTo(cx+27,y+10); ctx.lineTo(cx,y+42); ctx.closePath(); ctx.fill();
+    ctx.fillStyle=it.dark; rr(cx-27,y+8,54,9,4); ctx.fill();
+    if(it.pattern==='dots'){ ctx.fillStyle=it.accent;
+      [[-12,20],[8,24],[0,32]].forEach(d=>{ circ(cx+d[0],y+d[1],2.4); ctx.fill(); }); }
+    else if(it.pattern==='stripes'){ ctx.strokeStyle=it.accent; ctx.lineWidth=3.4;
+      [-12,2].forEach(off=>{ ctx.beginPath(); ctx.moveTo(cx+off,y+12); ctx.lineTo(cx+off+10,y+38); ctx.stroke(); }); }
+    else if(it.pattern==='trees'){ ctx.fillStyle=it.accent;
+      [[-10,26],[10,26]].forEach(d=>{ ctx.beginPath(); ctx.moveTo(cx+d[0],y+18);
+        ctx.lineTo(cx+d[0]+5,y+30); ctx.lineTo(cx+d[0]-5,y+30); ctx.closePath(); ctx.fill(); }); }
+    else if(it.pattern==='stars'){ text('✦',cx-9,y+24,11,it.accent); text('✦',cx+10,y+30,9,it.accent); }
+  } else {
+    if(it.id==='trail-firefly'){ ctx.save(); ctx.globalAlpha=0.35;
+      circ(cx,y+24,17); fill(it.colors[0]); ctx.restore(); }
+    ctx.fillStyle=it.colors[0];
+    [[-14,14,7],[2,24,8],[16,34,6]].forEach(d=>{ ell(cx+d[0],y+d[1],d[2],d[2]*0.72,-0.4); ctx.fill(); });
+    if(it.colors[1]){ ctx.fillStyle=it.colors[1];
+      [[-4,18,3],[10,28,2.6]].forEach(d=>{ circ(cx+d[0],y+d[1],d[2]); ctx.fill(); }); }
+  }
+  text(none?(slot==='bandana'?'No Bandana':'No Trail'):it.name,cx,y+58,13,'#ffedc9','center',800);
+  text(equipped?'★ EQUIPPED':owned?'Tap to wear':('🪙 '+it.price.toLocaleString('en-US')),
+    cx,y+76,12,equipped?'#ffd166':afford?'#cdb2e8':'#ff9a8a','center',800);
+  buttons.push({x:x,y:y,w:w,h:h,disabled:false,action:()=>{
+    if(none){ if(slot==='bandana') equipBandana(null); else equipTrail(null);
+      AU.sfx('click'); shopNote(slot==='bandana'?'Bandana off. Fresh air.':'Trail off. Just hooves.'); }
+    else if(equipped){ if(slot==='bandana') equipBandana(null); else equipTrail(null);
+      AU.sfx('click'); shopNote('Took the '+it.name+' off.'); }
+    else if(owned){ if(slot==='bandana') equipBandana(it.id); else equipTrail(it.id);
+      AU.sfx('click'); shopNote(it.name+' — looking sharp, Wooly.'); }
+    else if((save.coins||0)>=it.price){ buyItem(it.id); AU.sfx('bell');
+      shopNote(it.name+' is yours, Wooly!'); }
+    else shopNote('Not enough Coins yet — bells and kindnesses pay.');
+  }});
+}
+function drawShop(){
+  titleBackdrop();
+  panel(56,36,848,468);
+  button(72,54,104,38,'← BACK',()=>{ screen=shopReturn; },{size:14});
+  text('WOOLY’S SHOP',536,76,29,'#ffd166','center',900,'rgba(30,14,40,.6)');
+  ctx.fillStyle='rgba(34,18,52,.78)'; rr(736,56,152,40,20); ctx.fill();
+  ctx.strokeStyle='rgba(255,230,180,.6)'; ctx.lineWidth=2; rr(736,56,152,40,20); ctx.stroke();
+  text('🪙 '+(save.coins||0).toLocaleString('en-US'),812,77,16,'#ffd166','center',800);
+  if(globalT-shopMsgT<2.4) text(shopMsg,560,114,14,'#ffe98a','center',800,'rgba(30,14,40,.7)');
+  /* the model himself */
+  drawWooly(196,330,1.12,1,{anim:globalT*2,speed:0,happy:true,blink:globalT%3.7});
+  const bd=BANDANAS.find(b=>b.id===save.equip.bandana), tr=TRAILS.find(t=>t.id===save.equip.trail);
+  text(bd?('Bandana: '+bd.name):'No bandana',196,376,13,'#ffedc9','center',700);
+  text(tr?('Trail: '+tr.name):'No trail',196,396,13,'#cdb2e8','center',700);
+  text('Starter outfit is free, from the start:',196,428,11.5,'rgba(255,237,201,.75)','center',700);
+  text('Teal Polka-Dot + Dust Puffs',196,446,11.5,'rgba(255,237,201,.75)','center',700);
+  /* the shelves */
+  text('BANDANAS',330,124,14,'#9be7dd','left',900);
+  BANDANAS.forEach((b,i)=>shopCard(330+(i%4)*142,134+Math.floor(i/4)*96,132,88,b,'bandana'));
+  shopCard(330+2*142,230,132,88,null,'bandana');
+  text('HOOF TRAILS',330,340,14,'#9be7dd','left',900);
+  TRAILS.forEach((t,i)=>shopCard(330+i*142,350,132,88,t,'trail'));
+  shopCard(330+3*142,350,132,88,null,'trail');
+  text('Earn Coins: finish levels · find Golden Bells · do kindnesses.',480,462,13,'#cdb2e8','center',700);
+  text('Coins are play money you earn in the game. They have no cash value.',480,482,13,'#ffedc9','center',800);
+}
+
 /* =====================================================================
    §2 · THE BIG COUNTY MAP  ("make the map a bit bigger" — Rich)
    INTEGRATE: REPLACE the old one-line MAP_NODES and the whole old
@@ -4755,11 +4957,13 @@ function drawMap(){
       : 'The fair opens at sunset. Wooly has errands.   ·   drag to explore the county ↔',
     W/2,74,15.5,'#ffedc9','center',700,'rgba(58,32,20,.8)');
   mapFixedButton(18,16,104,42,'← TITLE',()=>{ screen='title'; },{size:15});
-  ctx.fillStyle='rgba(34,18,52,.78)'; rr(W-306,14,290,38,19); ctx.fill();
-  ctx.strokeStyle='rgba(255,230,180,.6)'; ctx.lineWidth=2; rr(W-306,14,290,38,19); ctx.stroke();
-  text('🔔 '+totalBells()+'/'+(LEVELS.length*3)+'    ♥ '+totalKindness()+'/'+LEVELS.length+
-       '    '+totalBest().toLocaleString('en-US')+' pts',
-    W-161,34,15,'#ffedc9','center',800);
+  mapFixedButton(18,66,104,42,'🛍 SHOP',()=>{ shopReturn='map'; screen='shop'; },{size:15});
+  ctx.fillStyle='rgba(34,18,52,.78)'; rr(W-396,14,380,38,19); ctx.fill();
+  ctx.strokeStyle='rgba(255,230,180,.6)'; ctx.lineWidth=2; rr(W-396,14,380,38,19); ctx.stroke();
+  text('🔔 '+totalBells()+'/'+(LEVELS.length*3)+'   ♥ '+totalKindness()+'/'+LEVELS.length+
+       '   🪙 '+(save.coins||0).toLocaleString('en-US')+
+       '   '+totalBest().toLocaleString('en-US')+' pts',
+    W-206,34,14.5,'#ffedc9','center',800);
   /* edge chevrons: there is more county that way, and here is a button about it */
   [[-1,mapCam.x>10],[1,mapCam.x<mapCamMax()-10]].forEach(e=>{
     if(!e[1]) return;
@@ -4841,9 +5045,10 @@ function drawComplete(){
     ['Time',fmtTime(results.time)+(results.timeBonus?'   (+'+results.timeBonus+' speedy)':'')],
     ['Hay & apples','🌾 '+results.hay+'    🍎 '+results.apples],
     ['Kindness',results.quest?'♥ Done — '+L.npc.name+' won’t forget it':'Still out there, if you go back'],
-    ['Hearts left','♥'.repeat(player.hearts)+'   (+'+results.heartBonus+')']
+    ['Hearts left','♥'.repeat(player.hearts)+'   (+'+results.heartBonus+')'],
+    ['Coins earned','🪙 +'+(results.coins||0)+'   ·   wallet '+(save.coins||0).toLocaleString('en-US')]
   ];
-  rows.forEach((r,i)=>{ const y=300+i*30;
+  rows.forEach((r,i)=>{ const y=292+i*28;
     text(r[0],306,y,16,'#cdb2e8','left',800);
     text(r[1],660,y,16,'#ffedc9','right',800); });
   ctx.strokeStyle='rgba(255,214,140,.5)'; ctx.lineWidth=2;
@@ -4881,7 +5086,9 @@ function drawEnding(){
   text('“Bulls get judged to be mean,” said the Mayor. “Judging is easy.',W/2,350,15.5,'#cdb2e8','center',700);
   text('Showing up for everybody, all day, in this heat — that’s Wooly.”',W/2,374,15.5,'#cdb2e8','center',700);
   text('🔔 '+totalBells()+' / '+(LEVELS.length*3)+' bells      ♥ '+totalKindness()+' / '+LEVELS.length+' kindnesses      '+
-    totalBest().toLocaleString('en-US')+' pts',W/2,412,17,'#ffedc9','center',800);
+    totalBest().toLocaleString('en-US')+' pts',W/2,404,17,'#ffedc9','center',800);
+  if(results&&results.coins) text('🪙 +'+results.coins+' Coins on the parade — wallet '+(save.coins||0).toLocaleString('en-US'),
+    W/2,427,12.5,'#ffd166','center',800);
   drawNPC('hen',206,524,0.9,true,1); drawNPC('pig',292,528,0.9,true,1);
   drawNPC('owl',700,526,0.9,true,-1); drawNPC('rabbit',782,524,0.9,true,-1);
   drawWooly(W/2,540+Math.abs(Math.sin(globalT*4.4))*-8,0.78,1,{anim:globalT*4,speed:0,happy:true,blink:globalT%3.7});
@@ -4986,6 +5193,7 @@ window.addEventListener('keydown',e=>{
     else if(screen==='pause'){ screen='play'; syncChrome(); }
     else if(screen==='intro'&&e.code==='Escape'){ screen='map'; syncChrome(); }
     else if((screen==='how'||screen==='map')&&e.code==='Escape') screen='title';
+    else if(screen==='shop'&&e.code==='Escape') screen=shopReturn;
   }
   if(e.code==='Enter'&&!e.repeat){
     if(screen==='title'){ screen='map'; mapSel=clamp(save.unlocked-1,0,LEVELS.length-1); }
@@ -5026,7 +5234,7 @@ function syncChrome(){
   touchEl.style.display=(IS_TOUCH&&screen==='play')?'flex':'none';
   pauseBtn.style.display=playing?'block':'none';
   pauseBtn.textContent=screen==='pause'?'▶ RESUME':'❚❚ PAUSE';
-  if(screen==='title'||screen==='map'||screen==='how') AU.setZone('title');
+  if(screen==='title'||screen==='map'||screen==='how'||screen==='shop') AU.setZone('title');
   else if(L) AU.setZone(L.zone);
 }
 document.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
@@ -5058,6 +5266,7 @@ function frame(now){
   ctx.clearRect(0,0,W,H);
   checkMapEntry();
   if(screen==='title') drawTitle();
+  else if(screen==='shop') drawShop();
   else if(screen==='how') drawHow();
   else if(screen==='map') drawMap();
   else if(screen==='intro') drawIntro();
@@ -5085,12 +5294,16 @@ window.__WOOLY__={LEVELS:LEVELS,player:player,keys:keys,
   get mapSel(){return mapSel;}, set mapSel(v){mapSel=v;}, updateWind:updateWind,
   queueJump:()=>{jumpQueued=0.13;keys.jump=true;},
   queueCharge:()=>{chargeQueued=0.13;},
-  drawAll:()=>{ ['title','how','map'].forEach(s=>{screen=s;buttons=[];
-      if(s==='title')drawTitle(); else if(s==='how')drawHow(); else drawMap(); });
+  drawAll:()=>{ ['title','how','map','shop'].forEach(s=>{screen=s;buttons=[];
+      if(s==='title')drawTitle(); else if(s==='how')drawHow(); else if(s==='shop')drawShop(); else drawMap(); });
     for(let i=0;i<LEVELS.length;i++){ startLevel(i,true); drawWorld(); drawHUD();
       screen='intro'; drawIntro(); }
     screen='title'; },
-  resetSave:()=>{ save={unlocked:1,levels:{},seenIntro:false,finished:false,v:2}; persist(); }};
+  BANDANAS:BANDANAS,TRAILS:TRAILS,buyItem:buyItem,equipBandana:equipBandana,equipTrail:equipTrail,
+  drawShop:drawShop,
+  resetSave:()=>{ save={unlocked:1,levels:{},seenIntro:false,finished:false,v:3,
+    coins:0,owned:['bandana-teal','trail-dust'],equip:{bandana:'bandana-teal',trail:'trail-dust'},
+    coinFlags:{},coinDay:{day:'',repeat:0}}; persist(); }};
 </script>
 </body>
 </html>

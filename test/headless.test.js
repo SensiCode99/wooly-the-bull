@@ -117,6 +117,61 @@ G.player.x=G.L.gate+10; G.player.y=400; step(10);
 ok('gate completes level', G.screen==='complete' && G.results.score>2000, JSON.stringify(G.results));
 ok('unlock + best + bells + quest saved', G.save.unlocked>=2 && G.save.levels['pasture-1'].bells===3 && G.save.levels['pasture-1'].quest===true);
 ok('save persisted to localStorage', !!store['wooly_the_bull_save_v1']);
+// --- Phase 0: Coins & the shop (earn-only, cosmetics only) ---
+const finishRun=(bellsWanted,doQuest)=>{
+  const L=G.L;
+  if(doQuest) for(const q of [...L.questItems]){ G.player.x=q.x-8; G.player.y=q.y-4; G.player.vy=0; G.player.iframes=2; step(6); }
+  const bells=L.items.filter(i=>i.kind==='bell').slice(0,bellsWanted);
+  for(const b of bells){ G.player.x=b.x-8; G.player.y=b.y-4; G.player.vy=0; G.player.iframes=2; step(6); }
+  G.player.x=L.gate+10; G.player.y=400; G.player.iframes=2; step(10);
+};
+G.resetSave();
+ok('fresh wallet: 0 coins, starter outfit owned + worn',
+   G.save.coins===0 && G.save.v===3 &&
+   G.save.owned.includes('bandana-teal') && G.save.owned.includes('trail-dust') &&
+   G.save.equip.bandana==='bandana-teal' && G.save.equip.trail==='trail-dust');
+ok('catalog: 6 bandanas, 3 trails, exactly one free of each',
+   G.BANDANAS.length===6 && G.TRAILS.length===3 &&
+   G.BANDANAS.filter(b=>b.price===0).length===1 && G.TRAILS.filter(t=>t.price===0).length===1);
+G.startLevel(0,true); finishRun(3,true);
+ok('first clear pays clear+bells+quest (40+45+25=110)', G.save.coins===110 && G.results.coins===110,
+   'coins='+G.save.coins);
+G.startLevel(0,true); finishRun(3,true);
+ok('repeat clear pays hay money only (+5), no double-pay', G.save.coins===115, 'coins='+G.save.coins);
+G.resetSave(); G.startLevel(0,true); finishRun(1,false);
+ok('partial first clear pays clear+1 bell (55)', G.save.coins===55, 'coins='+G.save.coins);
+G.startLevel(0,true); finishRun(3,true);
+ok('second clear pays only the NEW bells + quest + repeat (60)', G.save.coins===115, 'coins='+G.save.coins);
+G.resetSave();
+for(let i=0;i<5;i++){ G.startLevel(i,true); finishRun(0,true); }
+const bellsGot=Object.values(G.save.levels).reduce((n,r)=>n+(r.bells||0),0);
+const worldExpected=325+bellsGot*15+100; // quest-item teleports may brush a bell on the way — it pays too, correctly
+ok('world bonus: 5 first clears with quests (325) + bells + world complete (100)',
+   G.save.coins===worldExpected && G.save.coinFlags.world0===1,
+   'coins='+G.save.coins+' expected='+worldExpected);
+// shop: can't afford, then can; buy equips; no re-buy; equip rules
+const coinsBeforeBuy=G.save.coins;
+ok('buy with too few coins refused', G.buyItem('bandana-red')===false && G.save.coins===coinsBeforeBuy);
+G.save.coins=2000;
+ok('buy Barn Red: pays 500, owns it, wears it',
+   G.buyItem('bandana-red')===true && G.save.coins===1500 &&
+   G.save.owned.includes('bandana-red') && G.save.equip.bandana==='bandana-red');
+ok('re-buy refused, balance untouched', G.buyItem('bandana-red')===false && G.save.coins===1500);
+ok('Fireflies (1800) refused at 1500', G.buyItem('trail-firefly')===false && G.save.coins===1500);
+ok('buy Hay Sparkles: pays 1200, trail equipped',
+   G.buyItem('trail-hay')===true && G.save.coins===300 && G.save.equip.trail==='trail-hay');
+ok('equip unowned refused', G.equipBandana('bandana-midnight')===false && G.save.equip.bandana==='bandana-red');
+ok('unequip bandana allowed (bare head is a look)', G.equipBandana(null)===true && G.save.equip.bandana===null);
+ok('re-equip owned works', G.equipBandana('bandana-teal')===true && G.save.equip.bandana==='bandana-teal');
+const persisted=JSON.parse(store['wooly_the_bull_save_v1']);
+ok('shop state persisted (coins, owned, equip)',
+   persisted.coins===300 && persisted.owned.includes('bandana-red') &&
+   persisted.owned.includes('trail-hay') && persisted.equip.trail==='trail-hay');
+let shopDrew=true; try{ G.screen='shop'; G.drawShop(); }catch(e){ shopDrew=false; console.log(e); }
+ok('shop screen renders without exceptions', shopDrew);
+ok('shop carries the no-cash-value line', html.includes('Coins are play money you earn in the game. They have no cash value.'));
+ok('currency is never called Sensicoins', !/sensicoin/i.test(html));
+
 // every level can be finished end-to-end (teleport-to-gate integration), finale -> ending
 for(let i=0;i<25;i++){
   G.startLevel(i,true);
@@ -187,11 +242,18 @@ try{
     {env:{...process.env,WOOLY_OLD_SAVE:JSON.stringify(old)},encoding:'utf8'}).trim().split('\n').pop());
   const mid=runOld({unlocked:4,levels:{'pasture-1':{best:5000,bells:3,quest:true,time:60},'canyon-1':{best:4000,bells:2,quest:true,time:80}},seenIntro:true,finished:false});
   ok('old save: records kept, unlock translated (old 4 -> canyon-2 open)',
-     mid.v===2 && mid.levels['pasture-1'].bells===3 && mid.levels['canyon-1'].best===4000 && mid.unlocked===7, JSON.stringify(mid));
+     mid.v===3 && mid.levels['pasture-1'].bells===3 && mid.levels['canyon-1'].best===4000 && mid.unlocked===7, JSON.stringify(mid));
+  ok('old save gains a wallet: 0 coins, starter outfit owned',
+     mid.coins===0 && mid.owned.includes('bandana-teal') && mid.owned.includes('trail-dust') &&
+     mid.equip.bandana==='bandana-teal' && mid.equip.trail==='trail-dust', JSON.stringify(mid));
   const done=runOld({unlocked:7,levels:{finale:{best:9000,bells:3,quest:true,time:100}},seenIntro:true,finished:true});
   ok('old finished save: whole county open, ribbon kept', done.unlocked===25 && done.finished===true && done.levels.finale.bells===3);
   const fresh=runOld({unlocked:1,levels:{},seenIntro:false,finished:false});
-  ok('old fresh save stays fresh', fresh.unlocked===1 && fresh.v===2);
+  ok('old fresh save stays fresh', fresh.unlocked===1 && fresh.v===3);
+  const v2=runOld({v:2,unlocked:3,levels:{'pasture-1':{best:7000,bells:3,quest:true,time:55}},seenIntro:true,finished:false});
+  ok('v2 save: unlock NOT re-translated, records kept, wallet added',
+     v2.v===3 && v2.unlocked===3 && v2.levels['pasture-1'].best===7000 && v2.coins===0 &&
+     v2.owned.includes('bandana-teal'), JSON.stringify(v2));
 }catch(e){ ok('save migration child tests', false, String(e).slice(0,300)); }
 
 ok('tracker was stubbed in tests (calls intercepted: '+netCalls+')', true);
