@@ -1153,7 +1153,7 @@ function updatePlay(dt){
     p.chargeT-=dt; p.vx=p.face*648; p.vy=p.onGround?p.vy:Math.min(p.vy,60);
     if(p.onGround) cam.shake=Math.max(cam.shake,1.1); /* the ground knows he's coming */
     if(Math.random()<0.85) dust(p.x+27-p.face*30,p.y+p.h,2,-p.face);
-    particles.push({x:p.x+27-p.face*24,y:p.y+22+(Math.random()-0.5)*26,vx:-p.face*60,vy:0,t:0,life:0.28,r:3+Math.random()*3,c:'rgba(255,220,150,.8)',grav:0,shape:'dot',rot:0});
+    particles.push({x:p.x+27-p.face*24,y:p.y+22+(Math.random()-0.5)*26,vx:-p.face*60,vy:0,t:0,life:0.28,r:3+Math.random()*3,c:'rgba(255,220,150,.8)',grav:0,shape:Math.random()<0.55?'streak':'dot',rot:0});
   } else if(want!==0){
     if(p.onGround&&Math.sign(p.vx)===-want&&Math.abs(p.vx)>210){ p.skid=0.18; dust(p.x+27,p.y+p.h,3,want); }
     p.vx+=want*accel*dt; p.face=want;
@@ -2354,7 +2354,14 @@ function drawPlatform(s,zone){
       ctx.fillStyle=['#ffd166','#ff8a7a','#4ecdc4','#ffb3d9','#b8e986'][Math.abs(sd)%5];
       ctx.fillRect(-4.4,-2.2,8.8,4.4); ctx.restore();
       if(hash(sd*11)>0.88){ circ(px+8,y-8,3.4); fill('#ff8fab'); circ(px+8,y-8,1.6); fill('#ffd166'); } }
-  } else if(zone!=='canyon'){
+  } else if(zone==='canyon'){ /* dry scrub and sun-bleached pebbles on the rock caps */
+    ctx.strokeStyle='#c2a06b'; ctx.lineWidth=2.2; ctx.lineCap='round';
+    for(let px=x+14;px<x+w-6;px+=34){ const sd=Math.floor((s.x+px)/7); if(hash(sd)<0.45) continue;
+      const sway=Math.sin(globalT*1.6+sd)*1.6;
+      for(let b=-1;b<=1;b++){ ctx.beginPath(); ctx.moveTo(px+b*3.4,y-4);
+        ctx.quadraticCurveTo(px+b*5,y-10,px+b*7+sway,y-13-hash(sd+b)*5); ctx.stroke(); }
+      if(hash(sd*3)>0.86){ ell(px+9,y-3,4.5,2.6); fill('#e0b183'); ell(px+6,y-4.5,2.6,1.6); fill('#f0c9a0'); } }
+  } else {
     ctx.strokeStyle=zone==='fair'?'#a8d184':zone==='pine'?'#5fc48a':'#95d47c'; ctx.lineWidth=2.4; ctx.lineCap='round';
     for(let px=x+12;px<x+w-6;px+=26){ const sd=Math.floor((s.x+px)/7); if(hash(sd)<0.35) continue;
       const sway=Math.sin(globalT*2.2+sd)*2.5;
@@ -4185,6 +4192,8 @@ function drawWorld(){
   particles.forEach(q=>{ const a=clamp(1-q.t/q.life,0,1);
     ctx.save(); ctx.globalAlpha=a; ctx.translate(q.x-cam.x,q.y);
     if(q.shape==='heart'){ drawHeart(0,0,0.55,true); }
+    else if(q.shape==='streak'){ ctx.strokeStyle=q.c; ctx.lineWidth=2.4; ctx.lineCap='round';
+      ctx.beginPath(); ctx.moveTo(-q.r*3.4,0); ctx.lineTo(q.r*3.4,0); ctx.stroke(); }
     else if(q.shape==='rect'){ ctx.rotate(q.rot); ctx.fillStyle=q.c; ctx.fillRect(-q.r,-q.r*0.6,q.r*2,q.r*1.2); }
     else { circ(0,0,q.r*(0.6+a*0.4)); fill(q.c); }
     ctx.restore(); });
