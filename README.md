@@ -56,8 +56,9 @@ Every level also hides **3 Golden Bells** (75 in the county) for the fancy playe
 
 Classic platformer feel, tuned like it matters:
 
-- **Tight movement** — acceleration, skids, coyote time, jump buffering, variable jump height
-- **The Charge** — a proper bull charge that smashes crates, nudges grumps and, jumped out of, flies across the big gaps
+- **Tight movement** — acceleration, skids, coyote time, jump buffering, variable jump height, hit-stop on charge impacts, and a camera that leans into Wooly's speed so a charge shows the road ahead, not the road behind
+- **The Charge** — a proper bull charge that smashes crates, nudges grumps and, jumped out of, flies across the big gaps. It digs in before it goes, rumbles the ground while it lasts, and skids to a stop like something with real weight
+- **Quest compass** — whenever the nearest kindness item is off-screen, a marker at the screen edge points Wooly at it. The kind thing never hides
 - **Ground pound**, hay-pile springs, rope lifts, rolling logs, rail carts, ferris-wheel gondolas and full parade floats
 - **Wind gusts you can see coming** — windsocks, streaks and leaves in Windy Mesa; sail the tailwind, charge through the headwind
 - **Nobody gets hurt.** Grumpy goats, spoon-stealing crows, bees and runaway barrels get bounced on, nudged or dizzy. They just need a little sit-down.

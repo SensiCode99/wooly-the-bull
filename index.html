@@ -1039,6 +1039,7 @@ const cv=document.getElementById('game'), ctx=cv.getContext('2d');
 let screen='title';           /* title how map shop intro play pause complete gameover ending */
 let levelIdx=0, L=null, cam={x:0,y:0,shake:0}, time=0, globalT=0;
 let particles=[], floaters=[], buttons=[], toast=null, toastT=0;
+let hitStop=0; /* brief freeze on charge impacts — weight, sold in milliseconds */
 let run=null, results=null, mapSel=0, fade=0, sessionPlayCounted=false;
 const keys={left:false,right:false,down:false,jump:false,charge:false};
 let jumpQueued=0, chargeQueued=0;
@@ -1116,12 +1117,14 @@ function loseToPit(){
 }
 function breakCrate(c){
   if(c.broken) return; c.broken=true; AU.sfx('break'); cam.shake=Math.max(cam.shake,5);
+  if(player.chargeT>0||player.pounding) hitStop=Math.max(hitStop,0.05);
   burst(c.x+23,c.y+23,20,['#c98a4b','#e0aa63','#8a5a2e','#ffe0ae'],260,0.8);
   addScore(75,c.x+23,c.y,'+75');
   if(Math.random()<0.55){ L.items.push(Object.assign(apple(c.x+10,c.y-18),{pop:-260})); }
 }
 function dizzyEnemy(e,why){
   if(e.dizzy>0) return; e.dizzy=3.2; AU.sfx('dizzy');
+  if(why==='charge') hitStop=Math.max(hitStop,0.04);
   burst(e.x+23,e.y+6,10,['#ffd166','#fff3d6','#9be7ff'],150,0.7,120);
   addScore(why==='charge'?150:100,e.x+23,e.y-8,why==='charge'?'NUDGED +150':'+100');
 }
@@ -1145,10 +1148,12 @@ function updatePlay(dt){
   /* --- movement feel: snappy accel, honest skid, coyote + buffer --- */
   const maxRun=356, accel=p.onGround?2600:1750, friction=p.onGround?2400:260;
   const want=(keys.right?1:0)-(keys.left?1:0);
+  const wasCharging=p.chargeT>0;
   if(p.chargeT>0){
     p.chargeT-=dt; p.vx=p.face*648; p.vy=p.onGround?p.vy:Math.min(p.vy,60);
+    if(p.onGround) cam.shake=Math.max(cam.shake,1.1); /* the ground knows he's coming */
     if(Math.random()<0.85) dust(p.x+27-p.face*30,p.y+p.h,2,-p.face);
-    particles.push({x:p.x+27-p.face*24,y:p.y+22+(Math.random()-0.5)*26,vx:-p.face*60,vy:0,t:0,life:0.28,r:3+Math.random()*3,c:'rgba(255,220,150,.8)',grav:0,shape:'dot',rot:0});
+    particles.push({x:p.x+27-p.face*24,y:p.y+22+(Math.random()-0.5)*26,vx:-p.face*60,vy:0,t:0,life:0.28,r:3+Math.random()*3,c:'rgba(255,220,150,.8)',grav:0,shape:Math.random()<0.55?'streak':'dot',rot:0});
   } else if(want!==0){
     if(p.onGround&&Math.sign(p.vx)===-want&&Math.abs(p.vx)>210){ p.skid=0.18; dust(p.x+27,p.y+p.h,3,want); }
     p.vx+=want*accel*dt; p.face=want;
@@ -1156,12 +1161,16 @@ function updatePlay(dt){
   } else {
     const s=Math.sign(p.vx); p.vx-=s*Math.min(Math.abs(p.vx),friction*dt);
   }
+  /* a charge that runs out on the ground ends in a braking skid, not a shrug */
+  if(wasCharging&&p.chargeT<=0&&p.onGround&&Math.abs(p.vx)>maxRun+40){
+    p.skid=Math.max(p.skid,0.16); dust(p.x+27,p.y+p.h,6,-p.face); }
   p.skid=Math.max(0,p.skid-dt);
   p.vx=clamp(p.vx,-700,700);
   updateWind(dt);
 
   if(chargeQueued>0&&p.chargeCD<=0&&p.chargeT<=0){
     chargeQueued=0; p.chargeT=0.40; p.chargeCD=0.95; p.pounding=false;
+    p.squash=Math.max(p.squash,0.24); run.usedCharge=true; /* digs in, then goes */
     if(want!==0) p.face=want;
     AU.sfx('charge'); cam.shake=Math.max(cam.shake,3.5); dust(p.x+27,p.y+p.h,8,-p.face);
   }
@@ -1196,7 +1205,8 @@ function updatePlay(dt){
     p.coyote=0.11;
     if(!wasGround){
       p.squash=clamp(fallSpeed/1500,0.12,0.5); dust(p.x+27,p.y+p.h,fallSpeed>700?10:5,0);
-      if(p.pounding){ AU.sfx('pound'); cam.shake=Math.max(cam.shake,10);
+      if(fallSpeed>880) cam.shake=Math.max(cam.shake,4); /* a long fall lands like a bull */
+      if(p.pounding){ AU.sfx('pound'); cam.shake=Math.max(cam.shake,10); hitStop=Math.max(hitStop,0.045);
         burst(p.x+27,p.y+p.h,22,['#e8cda5','#c98a4b','#fff3d6'],300,0.7,700);
         L.enemies.forEach(e=>{ if(Math.abs((e.x+23)-(p.x+27))<150&&Math.abs(e.y-p.y)<90) dizzyEnemy(e,'pound'); });
         L.crates.forEach(c=>{ if(!c.broken&&Math.abs(c.x-p.x)<110&&Math.abs(c.y-p.y)<100) breakCrate(c); });
@@ -1275,9 +1285,12 @@ function updatePlay(dt){
   /* the gate */
   if(p.x+40>=L.gate){ completeLevel(); return; }
 
-  /* camera with lookahead */
-  const target=clamp(p.x+p.face*90-W*0.38,0,Math.max(0,L.width-W));
-  cam.x=lerp(cam.x,target,Math.min(1,dt*5.2));
+  /* camera with lookahead that leans into Wooly's speed, so a charge
+     shows you the road you're about to eat instead of the one behind */
+  const spd=Math.abs(p.vx);
+  const look=clamp(90+Math.max(0,spd-356)*0.34,90,238);
+  const target=clamp(p.x+p.face*look-W*0.38,0,Math.max(0,L.width-W));
+  cam.x=lerp(cam.x,target,Math.min(1,dt*(spd>500?7.2:5.2)));
   if(Math.abs(target-cam.x)<0.6) cam.x=target;
   updateFx(dt);
 }
@@ -2341,7 +2354,14 @@ function drawPlatform(s,zone){
       ctx.fillStyle=['#ffd166','#ff8a7a','#4ecdc4','#ffb3d9','#b8e986'][Math.abs(sd)%5];
       ctx.fillRect(-4.4,-2.2,8.8,4.4); ctx.restore();
       if(hash(sd*11)>0.88){ circ(px+8,y-8,3.4); fill('#ff8fab'); circ(px+8,y-8,1.6); fill('#ffd166'); } }
-  } else if(zone!=='canyon'){
+  } else if(zone==='canyon'){ /* dry scrub and sun-bleached pebbles on the rock caps */
+    ctx.strokeStyle='#c2a06b'; ctx.lineWidth=2.2; ctx.lineCap='round';
+    for(let px=x+14;px<x+w-6;px+=34){ const sd=Math.floor((s.x+px)/7); if(hash(sd)<0.45) continue;
+      const sway=Math.sin(globalT*1.6+sd)*1.6;
+      for(let b=-1;b<=1;b++){ ctx.beginPath(); ctx.moveTo(px+b*3.4,y-4);
+        ctx.quadraticCurveTo(px+b*5,y-10,px+b*7+sway,y-13-hash(sd+b)*5); ctx.stroke(); }
+      if(hash(sd*3)>0.86){ ell(px+9,y-3,4.5,2.6); fill('#e0b183'); ell(px+6,y-4.5,2.6,1.6); fill('#f0c9a0'); } }
+  } else {
     ctx.strokeStyle=zone==='fair'?'#a8d184':zone==='pine'?'#5fc48a':'#95d47c'; ctx.lineWidth=2.4; ctx.lineCap='round';
     for(let px=x+12;px<x+w-6;px+=26){ const sd=Math.floor((s.x+px)/7); if(hash(sd)<0.35) continue;
       const sway=Math.sin(globalT*2.2+sd)*2.5;
@@ -4109,6 +4129,22 @@ function drawHUD(){
   ctx.strokeStyle=run.questDone?'#7ee2b8':'rgba(160,225,255,.6)'; ctx.lineWidth=2; rr(W/2-tw/2,70,tw,34,17); ctx.stroke();
   drawQuestIcon(L.quest.icon,W/2-tw/2+26,87,0.62,0);
   text(label,W/2+13,88,15,run.questDone?'#c9ffe8':'#d8f2ff','center',800);
+  /* quest compass: when the nearest uncollected kindness item is
+     off-screen, a bobbing marker at the screen edge points at it —
+     the kind thing should never be a guessing game */
+  if(!run.questDone){
+    let best=null,bd=Infinity;
+    L.questItems.forEach(q=>{ if(q.taken)return;
+      const d=Math.abs(q.x-player.x); if(d<bd){ bd=d; best=q; } });
+    if(best){ const sx=best.x-cam.x+17;
+      if(sx<-30||sx>W+30){ const dir=sx<0?-1:1, ex=dir<0?36:W-36,
+          ey=clamp(best.y+17,150,H-150)+Math.sin(globalT*3.2)*4;
+        ctx.fillStyle='rgba(34,18,52,.78)'; circ(ex,ey,21); ctx.fill();
+        ctx.strokeStyle='rgba(160,225,255,.75)'; ctx.lineWidth=2; circ(ex,ey,21); ctx.stroke();
+        drawQuestIcon(L.quest.icon,ex-dir*4,ey,0.5,0);
+        text(dir<0?'‹':'›',ex+dir*13,ey+1,20,'#bfeaff','center',900);
+      } }
+  }
   /* charge meter */
   const ready=player.chargeCD<=0;
   ctx.fillStyle='rgba(34,18,52,.72)'; rr(16,H-46,158,32,16); ctx.fill();
@@ -4118,6 +4154,9 @@ function drawHUD(){
     g.addColorStop(0,'#e8734a'); g.addColorStop(1,'#ffd166');
     ctx.fillStyle=g; rr(21,H-41,148*k,22,11); ctx.fill(); }
   text(ready?'💨 CHARGE READY':'CHARGE…',95,H-29,13.5,ready?'#4a2405':'#cdb2e8','center',800);
+  /* first level only, until the first charge: the keys, where eyes already are */
+  if(levelIdx===0&&!IS_TOUCH&&!run.usedCharge)
+    text('SHIFT — charge · ↓ in the air — ground pound',18,H-60,12,'rgba(255,237,201,.62)','left',700);
   /* level name, small and proud */
   text(L.name.toUpperCase(),W-18,H-24,13,'rgba(255,237,201,.85)','right',800,'rgba(34,18,52,.8)');
   if(toastT>0&&toast){
@@ -4172,6 +4211,8 @@ function drawWorld(){
   particles.forEach(q=>{ const a=clamp(1-q.t/q.life,0,1);
     ctx.save(); ctx.globalAlpha=a; ctx.translate(q.x-cam.x,q.y);
     if(q.shape==='heart'){ drawHeart(0,0,0.55,true); }
+    else if(q.shape==='streak'){ ctx.strokeStyle=q.c; ctx.lineWidth=2.4; ctx.lineCap='round';
+      ctx.beginPath(); ctx.moveTo(-q.r*3.4,0); ctx.lineTo(q.r*3.4,0); ctx.stroke(); }
     else if(q.shape==='rect'){ ctx.rotate(q.rot); ctx.fillStyle=q.c; ctx.fillRect(-q.r,-q.r*0.6,q.r*2,q.r*1.2); }
     else { circ(0,0,q.r*(0.6+a*0.4)); fill(q.c); }
     ctx.restore(); });
@@ -5016,6 +5057,7 @@ function drawIntro(){
   ctx.strokeStyle='#7ee2b8'; ctx.lineWidth=2; rr(W/2-238,368,476,40,20); ctx.stroke();
   drawQuestIcon(L.quest.icon,W/2-204,388,0.7,0);
   text(L.quest.label,W/2+14,389,16.5,'#c9ffe8','center',800);
+  text('⏱ par '+fmtTime(L.par)+'    ·    🔔 3 Golden Bells hiding in this level',W/2,432,13.5,'rgba(255,237,201,.85)','center',700);
   button(W/2-120,462,240,52,'LET’S GO, WOOLY',()=>beginPlay(),{primary:true,size:18});
   text(IS_TOUCH?'tap to start':'ENTER to start · ESC for the map',W/2,528,13,'rgba(255,237,201,.8)','center',700);
 }
@@ -5259,9 +5301,10 @@ function frame(now){
   let dt=(now-lastT)/1000; lastT=now;
   dt=clamp(dt,0,0.1); globalT+=dt;
   if(screen==='play'){
-    acc+=dt; const step=1/120; let n=0;
-    while(acc>=step&&n<14){ if(screen==='play') updatePlay(step); acc-=step; n++; }
-    if(n>=14) acc=0;
+    if(hitStop>0){ hitStop=Math.max(0,hitStop-dt); acc=0; }
+    else { acc+=dt; const step=1/120; let n=0;
+      while(acc>=step&&n<14){ if(screen==='play') updatePlay(step); acc-=step; n++; }
+      if(n>=14) acc=0; }
   } else { updateFx(dt); acc=0; }
   buttons=[];
   ctx.clearRect(0,0,W,H);
