@@ -4129,6 +4129,22 @@ function drawHUD(){
   ctx.strokeStyle=run.questDone?'#7ee2b8':'rgba(160,225,255,.6)'; ctx.lineWidth=2; rr(W/2-tw/2,70,tw,34,17); ctx.stroke();
   drawQuestIcon(L.quest.icon,W/2-tw/2+26,87,0.62,0);
   text(label,W/2+13,88,15,run.questDone?'#c9ffe8':'#d8f2ff','center',800);
+  /* quest compass: when the nearest uncollected kindness item is
+     off-screen, a bobbing marker at the screen edge points at it —
+     the kind thing should never be a guessing game */
+  if(!run.questDone){
+    let best=null,bd=Infinity;
+    L.questItems.forEach(q=>{ if(q.taken)return;
+      const d=Math.abs(q.x-player.x); if(d<bd){ bd=d; best=q; } });
+    if(best){ const sx=best.x-cam.x+17;
+      if(sx<-30||sx>W+30){ const dir=sx<0?-1:1, ex=dir<0?36:W-36,
+          ey=clamp(best.y+17,150,H-150)+Math.sin(globalT*3.2)*4;
+        ctx.fillStyle='rgba(34,18,52,.78)'; circ(ex,ey,21); ctx.fill();
+        ctx.strokeStyle='rgba(160,225,255,.75)'; ctx.lineWidth=2; circ(ex,ey,21); ctx.stroke();
+        drawQuestIcon(L.quest.icon,ex-dir*4,ey,0.5,0);
+        text(dir<0?'‹':'›',ex+dir*13,ey+1,20,'#bfeaff','center',900);
+      } }
+  }
   /* charge meter */
   const ready=player.chargeCD<=0;
   ctx.fillStyle='rgba(34,18,52,.72)'; rr(16,H-46,158,32,16); ctx.fill();
@@ -4138,6 +4154,9 @@ function drawHUD(){
     g.addColorStop(0,'#e8734a'); g.addColorStop(1,'#ffd166');
     ctx.fillStyle=g; rr(21,H-41,148*k,22,11); ctx.fill(); }
   text(ready?'💨 CHARGE READY':'CHARGE…',95,H-29,13.5,ready?'#4a2405':'#cdb2e8','center',800);
+  /* first level only, until the first charge: the keys, where eyes already are */
+  if(levelIdx===0&&!IS_TOUCH&&!run.usedCharge)
+    text('SHIFT — charge · ↓ in the air — ground pound',18,H-60,12,'rgba(255,237,201,.62)','left',700);
   /* level name, small and proud */
   text(L.name.toUpperCase(),W-18,H-24,13,'rgba(255,237,201,.85)','right',800,'rgba(34,18,52,.8)');
   if(toastT>0&&toast){
@@ -5038,6 +5057,7 @@ function drawIntro(){
   ctx.strokeStyle='#7ee2b8'; ctx.lineWidth=2; rr(W/2-238,368,476,40,20); ctx.stroke();
   drawQuestIcon(L.quest.icon,W/2-204,388,0.7,0);
   text(L.quest.label,W/2+14,389,16.5,'#c9ffe8','center',800);
+  text('⏱ par '+fmtTime(L.par)+'    ·    🔔 3 Golden Bells hiding in this level',W/2,432,13.5,'rgba(255,237,201,.85)','center',700);
   button(W/2-120,462,240,52,'LET’S GO, WOOLY',()=>beginPlay(),{primary:true,size:18});
   text(IS_TOUCH?'tap to start':'ENTER to start · ESC for the map',W/2,528,13,'rgba(255,237,201,.8)','center',700);
 }
